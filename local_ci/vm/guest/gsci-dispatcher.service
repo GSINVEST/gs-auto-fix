@@ -1,0 +1,22 @@
+[Unit]
+Description=local CI dispatcher
+Wants=network-online.target
+After=network-online.target nftables.service
+StartLimitIntervalSec=0
+
+[Service]
+User=ci-ctl
+Group=ci-ctl
+WorkingDirectory=/
+Environment=PYTHONPATH=/opt/gsci PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8
+ExecStart=/usr/bin/python3 -m gsci dispatch
+Restart=on-failure
+RestartSec=60
+# 只通知主程式；執行中的工作看到 stdin 關閉會自己停掉 act 與容器，直接砍掉反而留下容器。
+KillMode=process
+TimeoutStopSec=180
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

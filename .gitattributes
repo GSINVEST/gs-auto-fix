@@ -8,3 +8,7 @@
 # workflow 由 Actions runner（Linux）解析，同樣鎖 LF
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# cloud-init 設定會原樣複製進 Linux 虛擬機
+local_ci/vm/guest/* text eol=lf
+local_ci/image/* text eol=lf

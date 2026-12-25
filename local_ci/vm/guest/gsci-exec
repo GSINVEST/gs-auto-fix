@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+# ci-ctl 唯一能以 ci-run 身分執行的程式。
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, "/opt/gsci")
+from gsci.execute import main  # noqa: E402
+
+main()

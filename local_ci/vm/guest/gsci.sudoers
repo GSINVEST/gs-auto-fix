@@ -1,0 +1,2 @@
+# ci-ctl 只能以 ci-run 身分執行這一支，而且不能帶參數。
+ci-ctl ALL=(ci-run) NOPASSWD: /opt/gsci/bin/gsci-exec ""
