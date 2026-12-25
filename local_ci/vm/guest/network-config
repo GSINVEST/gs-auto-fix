@@ -1,0 +1,15 @@
+version: 2
+ethernets:
+  nic0:
+    match:
+      driver: hv_netvsc
+    dhcp4: false
+    dhcp6: false
+    accept-ra: false
+    link-local: []
+    addresses: [@@GUEST_IP@@]
+    routes:
+      - to: default
+        via: @@HOST_IP@@
+    nameservers:
+      addresses: [@@DNS@@]

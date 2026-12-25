@@ -1,0 +1,92 @@
+#cloud-config
+# 帳號：ciadm 管理用（只能用金鑰登入）；ci-ctl 之後放 token；ci-run 執行 PR 程式碼。
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: ciadm
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - "@@SSH_PUBKEY@@"
+  - name: ci-ctl
+    shell: /bin/bash
+    lock_passwd: true
+  - name: ci-run
+    shell: /bin/bash
+    lock_passwd: true
+write_files:
+  - path: /etc/sysctl.d/90-gs-ci.conf
+    content: |
+      net.ipv6.conf.all.disable_ipv6 = 1
+      net.ipv6.conf.default.disable_ipv6 = 1
+  - path: /etc/systemd/system/user@.service.d/delegate.conf
+    content: |
+      [Service]
+      Delegate=cpu cpuset io memory pids
+  - path: /etc/nftables.conf
+    content: |
+      #!/usr/sbin/nft -f
+      flush ruleset
+      table inet gsci {
+        set private4 {
+          type ipv4_addr
+          flags interval
+          elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
+        }
+        chain input {
+          type filter hook input priority 0; policy drop;
+          iifname "lo" accept
+          ct state established,related accept
+          tcp dport 22 accept
+        }
+        chain output {
+          type filter hook output priority 0; policy accept;
+          # 容器的連線由 ci-run 的程式代發；連虛擬機自己的位址會走 lo，所以要排在 lo 之前。
+          meta skuid "ci-run" ip daddr @private4 counter reject
+          oifname "lo" accept
+          ct state established,related accept
+          meta nfproto ipv6 reject
+          ip daddr @private4 counter reject
+        }
+      }
+  - path: /usr/local/sbin/gs-ci-bootstrap
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # 只跑一次。任何一步失敗就停下，不留下 bootstrap.done。
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt_install() { apt-get install -y -q -o Dpkg::Options::=--force-confold "$@"; }
+      sysctl --system >/dev/null
+      # 第一次開機時自動更新可能占用套件鎖，先停掉再裝；裝完才恢復。
+      timers=(apt-daily.timer apt-daily-upgrade.timer)
+      systemctl stop "${timers[@]}" apt-daily.service apt-daily-upgrade.service unattended-upgrades.service || true
+      printf 'DPkg::Lock::Timeout "300";\nAcquire::Retries "5";\n' > /etc/apt/apt.conf.d/90-gs-ci
+      apt-get update -q
+      apt_install ca-certificates curl git jq nftables sqlite3 uidmap dbus-user-session
+      systemctl enable nftables
+      nft -f /etc/nftables.conf
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+      . /etc/os-release
+      echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+      apt-get update -q
+      apt_install docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras
+      # 不使用以 root 執行的 Docker。
+      systemctl disable --now docker.service docker.socket containerd.service
+      rm -f /var/run/docker.sock
+      systemctl daemon-reload
+      uid=$(id -u ci-run)
+      loginctl enable-linger ci-run
+      systemctl restart "user@$uid.service"
+      run() { runuser -u ci-run -- env HOME=/home/ci-run XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"; }
+      for _ in $(seq 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+      cd /home/ci-run
+      run dockerd-rootless-setuptool.sh install
+      run systemctl --user enable docker
+      systemctl start "${timers[@]}" unattended-upgrades.service || true
+      install -d -m 0700 /var/lib/gs-ci
+      touch /var/lib/gs-ci/bootstrap.done
+runcmd:
+  - [/usr/local/sbin/gs-ci-bootstrap]

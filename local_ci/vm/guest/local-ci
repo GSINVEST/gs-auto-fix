@@ -1,0 +1,6 @@
+#!/bin/bash
+# 管理指令：status、pause、resume；hold、release 給重建腳本用。以 ci-ctl 身分執行，佇列檔的擁有者才不會變。
+case "${1:-}" in status|pause|resume|hold|release) ;; *) echo "用法：local-ci status|pause|resume" >&2; exit 2 ;; esac
+[ $# -eq 1 ] || { echo "不接受其他參數" >&2; exit 2; }
+cd /
+exec sudo -n -u ci-ctl env PYTHONPATH=/opt/gsci PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8 /usr/bin/python3 -m gsci "$1"
